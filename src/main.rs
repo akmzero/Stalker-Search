@@ -25,6 +25,7 @@ use clap::{Parser, Subcommand};
 use console::style;
 use indicatif::{ProgressBar, ProgressStyle};
 use std::io::{self, Write};
+use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
@@ -48,9 +49,18 @@ enum Commands {
         #[arg(short, long, default_value_t = DEFAULT_UI_PORT)]
         port: u16,
 
+        /// Address to bind the web interface to. Keep the default unless running in a container,
+        /// where 0.0.0.0 lets a published port reach it. The interface has no login.
+        #[arg(long, default_value_t = IpAddr::V4(Ipv4Addr::LOCALHOST))]
+        host: IpAddr,
+
         /// Do not automatically open the browser tab on startup
         #[arg(long, default_value_t = false)]
         no_open: bool,
+
+        /// Keep the server running after the last browser tab closes (for containers and services)
+        #[arg(long, default_value_t = false)]
+        stay_running: bool,
     },
 
     /// Wipe all local cached searches and temporary data from disk
@@ -227,12 +237,19 @@ async fn main() -> Result<()> {
 
     let command = cli.command.unwrap_or(Commands::Ui {
         port: DEFAULT_UI_PORT,
+        host: IpAddr::V4(Ipv4Addr::LOCALHOST),
         no_open: false,
+        stay_running: false,
     });
 
     match command {
-        Commands::Ui { port, no_open } => {
-            run_ui_server(port, !no_open).await?;
+        Commands::Ui {
+            port,
+            host,
+            no_open,
+            stay_running,
+        } => {
+            run_ui_server(host, port, !no_open, stay_running).await?;
         }
         Commands::Clean => {
             let removed = QueryCache::purge_disk();

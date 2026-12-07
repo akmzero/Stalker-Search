@@ -14,6 +14,7 @@ use crate::{launch_desktop_app_window, open_urls_in_active_browser};
 use anyhow::{Context, Result};
 use console::style;
 use serde::{Deserialize, Serialize};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::AsyncWriteExt;
@@ -101,13 +102,33 @@ struct UiSummaryStats {
 }
 
 /// Starts the local web application interface on `http://127.0.0.1:7878` and opens it in the user's browser.
-pub async fn run_ui_server(port: u16, auto_open: bool) -> Result<()> {
-    let addr = format!("127.0.0.1:{}", port);
-    let listener = TcpListener::bind(&addr)
+///
+/// `stay_running` keeps the server up when the last browser tab closes instead of exiting.
+pub async fn run_ui_server(
+    host: IpAddr,
+    port: u16,
+    auto_open: bool,
+    stay_running: bool,
+) -> Result<()> {
+    let addr = SocketAddr::new(host, port);
+    let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("Failed to start UI server on http://{}", addr))?;
 
-    let url = format!("http://{}", addr);
+    // A wildcard bind (0.0.0.0 or ::) is not an address a browser can open, so show loopback.
+    let url = if host.is_unspecified() {
+        format!("http://127.0.0.1:{}", port)
+    } else {
+        format!("http://{}", addr)
+    };
+    let privacy_note = if host.is_loopback() {
+        "127.0.0.1 Loopback Only · Zero Disk History · Zero Telemetry".to_string()
+    } else {
+        format!(
+            "Listening on {} · No login: expose only to trusted networks · Zero Telemetry",
+            addr
+        )
+    };
     println!();
     println!(
         "{}",
@@ -126,7 +147,7 @@ pub async fn run_ui_server(port: u16, auto_open: bool) -> Result<()> {
     println!(
         "  {} {}",
         style("Privacy  :").dim(),
-        style("127.0.0.1 Loopback Only · Zero Disk History · Zero Telemetry").dim()
+        style(privacy_note).dim()
     );
     println!(
         "{}",
@@ -210,14 +231,16 @@ pub async fn run_ui_server(port: u16, auto_open: bool) -> Result<()> {
                 let closed_at = now_epoch_ms();
                 let resp = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok";
                 let _ = socket.write_all(resp.as_bytes()).await;
-                tokio::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                    let latest_poll = LAST_UI_POLL_MS.load(Ordering::Relaxed);
-                    let st = get_scan_live_state();
-                    if latest_poll <= closed_at && !st.active {
-                        std::process::exit(0);
-                    }
-                });
+                if !stay_running {
+                    tokio::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                        let latest_poll = LAST_UI_POLL_MS.load(Ordering::Relaxed);
+                        let st = get_scan_live_state();
+                        if latest_poll <= closed_at && !st.active {
+                            std::process::exit(0);
+                        }
+                    });
+                }
             } else if first_line.starts_with("POST /api/stop") {
                 request_scan_stop();
                 let json = serde_json::json!({

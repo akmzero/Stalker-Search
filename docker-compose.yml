@@ -1,0 +1,26 @@
+# Stalker Search behind a Gluetun VPN.
+#   1. cp vpn.env.example vpn.env   (then fill in your VPN provider's settings)
+#   2. docker compose up -d --build
+#   3. open http://127.0.0.1:7878 and choose "Background APIs Only"
+
+services:
+  gluetun:
+    image: qmcgaw/gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    env_file: vpn.env
+    ports:
+      # Stalker Search shares Gluetun's network, so its port is published here, not on the app.
+      # 127.0.0.1 keeps the UI reachable from this machine only: it has no login.
+      - "127.0.0.1:7878:7878"
+    restart: unless-stopped
+
+  stalker-search:
+    build: .
+    image: stalker-search:local
+    # Every connection the app makes goes through the VPN tunnel; if the VPN drops,
+    # Gluetun's firewall blocks traffic rather than letting it leak out unprotected.
+    network_mode: "service:gluetun"
+    restart: unless-stopped

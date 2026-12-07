@@ -1,0 +1,11 @@
+target
+.git
+docs
+companion_extension
+
+# Keep VPN credentials and reports out of the build context.
+*.env
+.env*
+reports
+*.report.md
+*.report.json

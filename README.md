@@ -53,6 +53,26 @@ Works only with **Firefox based browsers** (**LibreWolf** is used and recommende
    cargo run --release
    ```
 
+### Docker (behind a Gluetun VPN)
+
+Runs Stalker Search in a container whose traffic all goes out through a [Gluetun](https://github.com/qdm12/gluetun) VPN container.
+
+1. Copy the VPN settings template and fill it in for your provider ([settings per provider](https://github.com/qdm12/gluetun-wiki/tree/main/setup/providers)). `vpn.env` is git-ignored.
+   ```bash
+   cp vpn.env.example vpn.env
+   ```
+2. Build and start both containers:
+   ```bash
+   docker compose up -d --build
+   ```
+3. Open **`http://127.0.0.1:7878`** and choose **Background APIs Only**.
+
+Notes:
+- **Use Background APIs Only in Docker.** The two Google modes open tabs in a desktop browser, which a container cannot do, and those searches would leave from your browser's own connection rather than the VPN. The companion extension is not needed.
+- **Already running Gluetun in another stack?** Delete the `gluetun` service from `docker-compose.yml`, set `network_mode: "container:<your gluetun container name>"` on `stalker-search`, and add `127.0.0.1:7878:7878` to that Gluetun container's `ports`.
+- If the Gluetun container is restarted or recreated, restart Stalker Search too (`docker compose restart stalker-search`), since it uses Gluetun's network.
+- Without a VPN: `docker run --rm -p 127.0.0.1:7878:7878 stalker-search:local`.
+
 ---
 
 ## Step 2: Add the Companion Extension
